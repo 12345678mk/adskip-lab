@@ -159,4 +159,63 @@ class ObservationSessionTest {
         assertTrue(failures.isEmpty())
         session.stop()
     }
+
+    @Test fun newInputInvalidatesOldRootDelayAndNeverPublishesOldHit() = runTest {
+        val output = mutableListOf<SelectorWouldMatch>()
+        val failures = mutableListOf<Throwable>()
+        val session = ObservationSession<TreeNode>(this, StandardTestDispatcher(testScheduler),
+            observationFixture(delay = 100), ObservationBudget(1000, 10, 1000),
+            { 10_000 + testScheduler.currentTime }, output::add, failures::add)
+        session.submit(TreeNode("example.target:id/skip", "跳过"), "example.target", "example.target.SplashActivity", TreeAdapter())
+        runCurrent()
+        session.submit(TreeNode("wrong:id/skip", "跳过"), "example.target", "example.target.SplashActivity", TreeAdapter())
+        runCurrent()
+        advanceTimeBy(100); runCurrent()
+        assertFalse(output.any { it.wouldMatch })
+        assertEquals(2L, output.last().pageGeneration)
+        assertEquals("not_matched", output.last().reason)
+        assertTrue(failures.isEmpty())
+        session.stop()
+    }
+
+    @Test fun resultCallbackMayCloseAndStopFromCallbackFailsExplicitly() = runTest {
+        var callbacks = 0
+        lateinit var session: ObservationSession<TreeNode>
+        session = ObservationSession(this, StandardTestDispatcher(testScheduler),
+            observationFixture(), ObservationBudget(1000, 10, 1000),
+            { 10_000 + testScheduler.currentTime }, {
+                callbacks++
+                val error = assertFailsWith<IllegalStateException> { runBlocking { session.stop() } }
+                assertEquals("OBSERVATION_STOP_FROM_CALLBACK", error.message)
+                session.close()
+            }, { throw it })
+        session.submit(TreeNode("example.target:id/skip", "跳过"), "example.target", "example.target.SplashActivity", TreeAdapter())
+        runCurrent()
+        session.stop()
+        assertEquals(1, callbacks)
+        assertEquals(0, session.snapshot().ruleDeadlines)
+    }
+
+    @Test fun stopWaitsForAlreadyStartedCallbackAndNoNewCallbackStartsAfterward() = runTest {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val callbacks = java.util.concurrent.atomic.AtomicInteger()
+        val session = ObservationSession<TreeNode>(this, Dispatchers.Default,
+            observationFixture(), ObservationBudget(1000, 10, 1000), { 10_000L }, {
+                callbacks.incrementAndGet()
+                entered.countDown()
+                check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            }, { throw it })
+        try {
+            session.submit(TreeNode("example.target:id/skip", "跳过"), "example.target", "example.target.SplashActivity", TreeAdapter())
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val stopped = async { session.stop() }
+            runCurrent()
+            assertFalse(stopped.isCompleted)
+            release.countDown()
+            stopped.await()
+            session.submit(TreeNode("example.target:id/skip", "跳过"), "example.target", "example.target.SplashActivity", TreeAdapter())
+            assertEquals(1, callbacks.get())
+        } finally { release.countDown(); session.stop() }
+    }
 }

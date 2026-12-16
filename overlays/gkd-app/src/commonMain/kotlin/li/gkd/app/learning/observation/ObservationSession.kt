@@ -2,6 +2,7 @@ package li.gkd.app.learning.observation
 
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import li.gkd.app.learning.CandidateException
 import li.gkd.app.matching.*
 import li.gkd.app.matching.query.queryRules
@@ -19,16 +20,33 @@ class ObservationSession<N : Any>(
     private val onFailure: (Throwable) -> Unit,
 ) : AutoCloseable {
     private val lock = Any()
+    private val submissionLock = Any()
     private val owner = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + owner)
     private val key = Any()
     private var generation = 0L
     private var queries = 0
     private var closed = false
+    private var exhausted = false
     private var rule: AppRule? = null
+    private data class Delivery(val generation: Long, val result: SelectorWouldMatch?, val error: Throwable?)
+    private val deliveries = Channel<Delivery>(Channel.UNLIMITED)
+    private val inCallback = ThreadLocal<Boolean>()
+    // Not an engine child: close cancels engine work but lets an already started callback finish.
+    private val deliveryJob = parentScope.launch(workerContext + inCallback.asContextElement(true)) {
+        for (delivery in deliveries) {
+            val accepted = synchronized(lock) {
+                // The acceptance point marks a callback as started. close may follow this point;
+                // stop joins this job before returning. No user code runs under this lock.
+                (!closed || delivery.error != null) && delivery.generation == generation
+            }
+            if (!accepted) continue
+            delivery.result?.let(onResult)
+            delivery.error?.let(onFailure)
+        }
+    }
     private val coordinator = MatchCoordinator(scope, workerContext, nowMillis = now, onFailure = { error ->
-        close()
-        onFailure(error)
+        fail(error)
     })
     private val runtime = RuleRuntime(now = now, cancelPending = coordinator::cancelRuleDelays)
 
@@ -43,14 +61,15 @@ class ObservationSession<N : Any>(
     /** A page replacement invalidates the old session; create a new one for the new page. */
     fun replacePage() = close()
 
-    fun submit(root: N?, packageName: String, activityId: String?, adapter: NodeAdapter<N>) {
+    fun submit(root: N?, packageName: String, activityId: String?, adapter: NodeAdapter<N>) = synchronized(submissionLock) submission@{
         val expected = synchronized(lock) {
-            if (closed) return
-            generation
+            if (closed || exhausted) return@submission
+            ++generation
         }
         val selected = checkNotNull(rule)
         val snapshot = ForegroundRuleSnapshot(TopActivity(packageName, activityId), false,
             RuleSummary(appIdToRules = mapOf(candidate.candidate.target.packageName to listOf(selected))))
+        coordinator.invalidate(MatchInvalidationReason.PageChanged)
         coordinator.updateRules(snapshot)
         coordinator.request(key) { query(snapshot, root, packageName, activityId, adapter, expected) }
     }
@@ -63,7 +82,7 @@ class ObservationSession<N : Any>(
             if (closed || expected != generation) return
             ++queries > budget.queries
         }
-        if (exhausted) { close(); onFailure(CandidateException("BUDGET_EXCEEDED")); return }
+        if (exhausted) { fail(CandidateException("BUDGET_EXCEEDED")); return }
         ensureCurrent()
         val selected = checkNotNull(rule)
         if (!selected.matchActivity(packageName, activityId)) {
@@ -90,10 +109,21 @@ class ObservationSession<N : Any>(
 
     private fun emit(expected: Long, reason: String, matched: Boolean) = synchronized(lock) {
         if (!closed && generation == expected)
-            onResult(SelectorWouldMatch(candidate.identity, expected, reason, matched))
+            deliveries.trySend(Delivery(expected, SelectorWouldMatch(candidate.identity, expected, reason, matched), null))
     }
 
     fun snapshot(): MatchEngineSnapshot = coordinator.snapshot()
+
+    private fun fail(error: Throwable) {
+        synchronized(lock) {
+            if (closed || exhausted) return
+            exhausted = true
+            deliveries.trySend(Delivery(generation, null, error))
+        }
+        coordinator.close()
+        owner.cancel()
+        deliveries.close()
+    }
 
     override fun close() {
         synchronized(lock) {
@@ -103,7 +133,17 @@ class ObservationSession<N : Any>(
         }
         coordinator.close()
         owner.cancel()
+        deliveries.close()
     }
 
-    suspend fun stop() { close(); owner.join() }
+    /**
+     * Synchronous callbacks may call close. Calling stop from a callback fails explicitly rather
+     * than joining itself. Already-started callbacks may finish; after stop returns none can start.
+     */
+    suspend fun stop() {
+        check(inCallback.get() != true) { "OBSERVATION_STOP_FROM_CALLBACK" }
+        close()
+        owner.join()
+        deliveryJob.join()
+    }
 }
