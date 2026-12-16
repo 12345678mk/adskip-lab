@@ -76,22 +76,51 @@ fn failure(id: Option<&str>, code: &str, generation: Option<u64>) -> (Value, i32
     (value, if code == "IO_FAILED" {12} else if matches!(code, "INVALID_REQUEST" | "PROTOCOL_UNSUPPORTED" | "LIMIT_EXCEEDED") {11} else {10})
 }
 
-// Linux/Android flock ABI uses C int descriptor/operation. File owns descriptor lifetime;
-// no pointers or ownership transfer. Closing File releases the advisory lock.
+// Own the descriptor and the acquiring process identity. A fork child shares the
+// open-file-description lock, but must not unlock its parent's live transaction.
+pub(crate) struct OwnedLock { file: File, creator_pid: i32 }
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[allow(unsafe_code)]
-pub(crate) fn try_lock(file: &File) -> io::Result<()> {
+fn lock_operation(file: &File, operation: i32) -> io::Result<()> {
     use std::os::fd::AsRawFd;
     unsafe extern "C" { fn flock(fd: std::os::raw::c_int, operation: std::os::raw::c_int) -> std::os::raw::c_int; }
-    loop {
-        // SAFETY: valid owned descriptor, platform LOCK_EX | LOCK_NB constants 2 | 4.
-        if unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0 { return Ok(()); }
+    // Bound EINTR handling, especially during Drop; never spin indefinitely.
+    for attempt in 0..16 {
+        // SAFETY: File owns a live fd; callers supply only EX|NB (2|4) or UN (8).
+        if unsafe { flock(file.as_raw_fd(), operation) } == 0 { return Ok(()); }
         let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted { return Err(error); }
+        if error.kind() != io::ErrorKind::Interrupted || attempt == 15 { return Err(error); }
     }
+    unreachable!()
 }
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-pub(crate) fn try_lock(_: &File) -> io::Result<()> { Err(io::Error::new(io::ErrorKind::Unsupported, "backend")) }
+fn lock_operation(_: &File, _: i32) -> io::Result<()> { Err(io::Error::new(io::ErrorKind::Unsupported, "backend")) }
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[allow(unsafe_code)]
+fn process_id() -> i32 {
+    unsafe extern "C" { fn getpid() -> std::os::raw::c_int; }
+    // SAFETY: getpid takes no pointers, allocates nothing, and is fork-safe.
+    unsafe { getpid() }
+}
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn process_id() -> i32 { 0 }
+impl OwnedLock {
+    pub(crate) fn acquire(file: File) -> io::Result<Self> {
+        lock_operation(&file, 2 | 4)?;
+        Ok(Self { file, creator_pid: process_id() })
+    }
+    // Also exercised in a fork child without running Rust's general drop glue.
+    pub(crate) fn release_owner_lock(&self) {
+        if process_id() == self.creator_pid {
+            // Best effort, bounded and non-panicking. Drop has no error channel;
+            // File still closes if UN fails, but inherited fds may retain a lock.
+            let _ = lock_operation(&self.file, 8);
+        }
+    }
+}
+impl Drop for OwnedLock {
+    fn drop(&mut self) { self.release_owner_lock(); }
+}
 
 pub struct HostStore { root: PathBuf }
 impl HostStore {
@@ -143,7 +172,7 @@ impl HostStore {
         if q.protocol_version != 1 { return failure(Some(&q.request_id), "PROTOCOL_UNSUPPORTED", None); }
         let lock = match (|| { fs::create_dir_all(&self.root)?;
             let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(self.root.join("writer.lock"))?;
-            try_lock(&lock)?; Ok::<_, io::Error>(lock) })() {
+            OwnedLock::acquire(lock) })() {
             Ok(lock) => lock,
             Err(e) => return failure(Some(&q.request_id), if e.kind() == io::ErrorKind::WouldBlock {"BUSY"} else {"IO_FAILED"}, None),
         };

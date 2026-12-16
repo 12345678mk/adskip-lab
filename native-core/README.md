@@ -18,9 +18,10 @@ FakeMount仅在`tests/apply.rs`集成测试中，模拟owner/代/inode/mount_id�
 - 非Android构建专用 `corectl host-rpc --state-dir <自有临时目录>` 提供持久RPC；Android构建不接受此CLI入口，仅保留原stateless rpc。此为native **reference slice**，持久响应referenceOnly=true、productionReady=false，非生产root接口；生产PRODUCT_ID/固定状态目录另任务确定。
 - 实现rules.replace(custom/allow/reward)、rules.list(含source/effective及代绑定分页)、config.get/set（仅rewardAllowed）、requests.get、status/capabilities。source初始空，本批不开放源更新；config不实现enabled/schedule/source/network设置，均明确BACKEND_UNSUPPORTED。
 - 写入需expectedGeneration；UUID形状与类型校验、冲突保护、成功写请求完整canonical JSON及响应同快照持久化，重放原响应，不同内容REQUEST_ID_REUSED。未缓存读取/失败请求；ledger无驱逐、最多1000条，state最多64MiB，request最多256KiB。只存规则/配置协议请求，不接模型/凭据。
-- 所有操作持有独立File描述符的非阻塞flock，EINTR重试、WouldBlock→BUSY，fd关闭释放；重入不阻塞等待。原子同目录临时文件write/sync_all→rename→父目录sync_all。rename前失败保持旧代；rename后目录fsync失败返回RECOVERY_REQUIRED且savedGeneration未知，调用者只能查询原requestId/状态核验，不以新ID重试。
+- 所有操作持有OwnedLock独占File的非阻塞flock，store/apply统一使用；EINTR最多尝试16次，WouldBlock→BUSY，合法多writer竞争仍保留BUSY。创建进程离开持锁范围时先LOCK_UN再关闭fd，避免fork共享OFD仅父close后延长持锁；fork子继承guard只关闭引用，PID门禁不主动解父锁。析构不panic，unlock错误best-effort且无业务返回通道，不保证系统unlock故障下立即释放。原子同目录临时文件write/sync_all→rename→父目录sync_all。rename前失败保持旧代；rename后目录fsync失败返回RECOVERY_REQUIRED且savedGeneration未知，调用者只能查询原requestId/状态核验，不以新ID重试。
 - 已提交快照含成功请求结果，目录fsync出错后可重开读取/重放；尚无持久recovery marker、journal或掉电恢复协议，不能称完整崩溃一致性契约已满足。没有失败预留代数或7天时间语义；完整请求保存有界但不是摘要算法。
-- 文件系统信任边界是可信调用者创建并独占的临时目录；未宣称对恶意目录/symlink/其他owner防护，绝不用于系统hosts或真实Android状态目录。故障注入仅Rust库闭包，CLI无注入参数。唯一unsafe为局部Linux/Android flock C ABI，无新crate依赖，Cargo.lock未变。
+- 文件系统信任边界是可信调用者创建并独占的临时目录；未宣称对恶意目录/symlink/其他owner防护，绝不用于系统hosts或真实Android状态目录。故障注入仅Rust库闭包，CLI无注入参数。生产unsafe限于局部Linux/Android flock/getpid C ABI，无新crate依赖，Cargo.lock未变。
+- `tests/lock_release.rs`以test-only path载入同一store源码，访问crate-private guard而不扩大生产API；Linux fork/双pipe屏障覆盖close-only基线、父释放子仍活重获、子release不解父锁，并测试重入BUSY/早返回/unwind。子进程仅执行窄syscall及PID门禁，无分配/格式化/一般析构；父有界等待并统一kill/waitpid回收。Rust1.86 Command先尝试posix_spawn再条件fallback fork，此回归不声称确认旧CI实际走了fork。原27项断言未改；新增回归与默认并行全套/arm64尚待真实云验证，未push、未设备执行。
 - 本增量源码/测试已写，尚无本版本cargo/arm64结果；下方旧云结果只覆盖旧切片。新增持久测试为真实临时目录/进程/线程，验证重开、幂等/冲突、公式、并发写锁、坏状态、提交前失败与提交后不确定窗口。待云执行 `cargo test --locked --offline` 与 `cargo build --release --locked --offline --target aarch64-linux-android`。
 - 挂载、TLS/HTTP、自动更新/调度、手机操作、生产固定目录和安装包仍未实现。下文“stateless/未实现持久化”为首批历史说明，以本增量精确边界为准，不把旧证据当新版通过。
 

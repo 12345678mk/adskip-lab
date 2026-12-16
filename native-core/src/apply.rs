@@ -2,7 +2,7 @@
 //! Backend implementations are injected by host integration tests; no fake/backend CLI exists.
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, fs::{self, File, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}};
 use serde::{Deserialize, Serialize};
-use crate::{minimal_policy::MinimalPolicy, store::try_lock};
+use crate::{minimal_policy::MinimalPolicy, store::OwnedLock};
 pub type Result<T> = std::result::Result<T, &'static str>;
 const LIMIT: u64 = 8 * 1024 * 1024;
 
@@ -53,12 +53,11 @@ impl ApplyStore {
         if !valid_id(owner) {return Err("INVALID_REQUEST");}
         Ok(Self {root: root.to_owned(), owner: owner.to_owned(), recovered: RefCell::new(None)})
     }
-    fn lock(&self) -> Result<File> {
+    fn lock(&self) -> Result<OwnedLock> {
         fs::create_dir_all(&self.root).map_err(|_| "IO_FAILED")?;
         let f = OpenOptions::new().read(true).write(true).create(true).truncate(false)
             .open(self.root.join("apply.lock")).map_err(|_| "IO_FAILED")?;
-        try_lock(&f).map_err(|e| if e.kind() == std::io::ErrorKind::WouldBlock {"BUSY"} else {"IO_FAILED"})?;
-        Ok(f)
+        OwnedLock::acquire(f).map_err(|e| if e.kind() == std::io::ErrorKind::WouldBlock {"BUSY"} else {"IO_FAILED"})
     }
     fn load(&self) -> Result<Disk> {
         let f = match File::open(self.root.join("apply.json")) {
