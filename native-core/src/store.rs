@@ -80,7 +80,7 @@ fn failure(id: Option<&str>, code: &str, generation: Option<u64>) -> (Value, i32
 // no pointers or ownership transfer. Closing File releases the advisory lock.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[allow(unsafe_code)]
-fn try_lock(file: &File) -> io::Result<()> {
+pub(crate) fn try_lock(file: &File) -> io::Result<()> {
     use std::os::fd::AsRawFd;
     unsafe extern "C" { fn flock(fd: std::os::raw::c_int, operation: std::os::raw::c_int) -> std::os::raw::c_int; }
     loop {
@@ -91,7 +91,7 @@ fn try_lock(file: &File) -> io::Result<()> {
     }
 }
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn try_lock(_: &File) -> io::Result<()> { Err(io::Error::new(io::ErrorKind::Unsupported, "backend")) }
+pub(crate) fn try_lock(_: &File) -> io::Result<()> { Err(io::Error::new(io::ErrorKind::Unsupported, "backend")) }
 
 pub struct HostStore { root: PathBuf }
 impl HostStore {

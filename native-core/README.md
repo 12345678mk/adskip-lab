@@ -1,5 +1,17 @@
 # Rust native 核心第一切片（云编译通过，未做设备执行）
 
+## t50 小清单与热应用事务库（本版本待云验证）
+
+预审修复：新ApplyStore句柄一律未恢复；即使apply.json已是终态，status也返回recovery_required/applied=None，历史succeeded操作查询降为recovery_required。recover必须对当前固定namespace集合逐项实际verify（禁用时核baseline），再成功目录fsync，才为该句柄对应精确磁盘快照开启已恢复门禁；另一个writer改变快照或新句柄均重新失效。门禁不改旧持久schema、不以读取success证明durability。首次baseline固定namespace集合，后续增/删均MOUNT_CONFLICT且不动任何挂载/账本。新增终态rename故障/恢复verify失败/fsync失败门禁及namespace增删回归（现共3策略+6事务，预期总27）。
+
+`minimal_policy.rs` 空起步：候选只入候选池，confirm必须带候选revision及policy generation；调用方负责获得真实用户确认，库不伪造用户认证。C/allow/eligibility/reward工程上限各256，候选与来源池2048（不是推荐清单数量），无真实域名默认。有效source仅S∩eligibility，再复用精确规则/白名单/奖励公式；空C/L合法，坏来源不改旧策略。未将该库接通RPC，也未迁移t38旧文件；不把新库当现有接口已自动收敛。
+
+`apply.rs`是独立可信宿主目录的**库事务harness**，不读取/覆盖t38 state.json。apply.json v1同时保存policy、saved/applied、操作终态与ApplyJournal；写者flock，真实文件/父目录fsync及原子rename。先持久intent预留递增代，再create_new不可变generations/N/hosts，逐namespace调用注入MountBackend并verify。崩溃故障后以新ApplyStore重开读取真实journal回滚并核验，保留已预留代；禁用恢复首次账本记录的底层。操作查询不重做副作用，重复操作ID报REQUEST_ID_REUSED，不提供生产异步请求协议。
+
+FakeMount仅在`tests/apply.rs`集成测试中，模拟owner/代/inode/mount_id；Android产品无fake CLI、任意挂载目标或调用该事务库的入口。status scope=injected-backend-only、production_ready=false、cache_effect_unknown=true；模拟applied只表示注入后端核验，不证明Android挂载/广告效果。没有实际setns/mount、网络、更新守护、强杀应用或系统重启。
+
+新增3项策略+4项事务测试：候选/确认代/源交集/白名单/失败保持，inode指针不隐式换挂载、自有层/外来冲突、多namespace回滚、13阶段故障后重开及原操作查询/禁用恢复。原18测试未改。下一授权云执行cargo test --locked --offline与arm64交叉命令前不称本版本通过。可信根/不防恶意文件、无全量manifest摘要/生产namespace探测、未模拟真实断电存储设备；旧版或内存backend通过都不是产品热应用证明。
+
 ## 持久状态增量（t38，尚待本版本云验证）
 
 - 新增 `HostStore` 原生参考存储：严格typed snapshot/规范域名/ledger校验，单一state.json；坏文件返回IO_FAILED/12且不覆写。缺文件才初始化空白状态。
