@@ -1,0 +1,71 @@
+name: GKD pinned baseline debug
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gkd-baseline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PINNED_SHA: 301e7e0a2aeb6ede954dcb93dbf53e56ae45a57d
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - name: Checkout CI scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # verified v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Checkout exact upstream baseline with Git metadata
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # verified v4
+        with:
+          repository: gkd-kit/gkd
+          ref: 301e7e0a2aeb6ede954dcb93dbf53e56ae45a57d
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # verified v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android command line tools
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # verified v3
+      - name: Check baseline and SDK availability
+        shell: bash
+        run: bash scripts/ci/verify-build.sh prerequisites source
+      - name: Enumerate real tasks before executing
+        shell: bash
+        run: bash scripts/ci/verify-build.sh tasks source
+      - name: Matching regression, lint, and debug APK
+        shell: bash
+        run: bash scripts/ci/verify-build.sh build source
+      - name: Validate APK and create checksums
+        shell: bash
+        run: bash scripts/ci/verify-build.sh artifacts source
+      - name: Upload debug APK and provenance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # verified v4
+        with:
+          name: gkd-baseline-debug-${{ github.run_id }}
+          path: source/ci-artifacts/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload available verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # verified v4
+        with:
+          name: gkd-verification-${{ github.run_id }}
+          path: |
+            source/ci-reports/
+            source/gkd-app/build/reports/tests/matchingRegression/
+            source/gkd-app/build/test-results/matchingRegression/
+            source/gkd-android/build/reports/lint-results-gkdDebug.*
+          if-no-files-found: warn
+          retention-days: 14
