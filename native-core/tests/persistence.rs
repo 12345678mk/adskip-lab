@@ -25,10 +25,17 @@ fn reopen_idempotency_conflict_and_formula() {
     assert_eq!(result["appliedGeneration"],Value::Null);
     assert_eq!(t.store().handle(&first).0,result);
     assert_eq!(t.store().handle(&replace(1,"custom",json!([]),0)).0["error"]["code"],"REQUEST_ID_REUSED");
-    assert_eq!(t.store().handle(&replace(2,"allow",json!(["ads.test"]),0)).0["error"]["code"],"GENERATION_CONFLICT");
-    assert_eq!(t.store().handle(&replace(3,"allow",json!(["ads.test"]),1)).1,0);
-    assert_eq!(t.store().handle(&replace(4,"reward",json!(["reward.test"]),2)).1,0);
-    assert_eq!(t.store().handle(&q(5,"config.set",json!({"rewardAllowed":true}),Some(3))).1,0);
+    let conflict=t.store().handle(&replace(2,"allow",json!(["ads.test"]),0));
+    assert_eq!(conflict.0["error"]["code"],"GENERATION_CONFLICT", "conflict response={:?}",conflict);
+    let after_conflict=t.store().handle(&q(20,"status",json!({}),None));
+    // Diagnostics contain only synthetic rules and this test's own status, never a user snapshot.
+    let allow=t.store().handle(&replace(3,"allow",json!(["ads.test"]),1));
+    assert_eq!(allow.1,0,"allow response={:?}; first={:?}; conflict={:?}; reopened_status={:?}; root={:?}; pid={}",
+        allow,result,conflict,after_conflict,t.0,std::process::id());
+    let reward=t.store().handle(&replace(4,"reward",json!(["reward.test"]),2));
+    assert_eq!(reward.1,0,"reward response={:?}; preceding_allow={:?}",reward,allow);
+    let config=t.store().handle(&q(5,"config.set",json!({"rewardAllowed":true}),Some(3)));
+    assert_eq!(config.1,0,"config response={:?}; preceding_reward={:?}",config,reward);
     let (list, code) = t.store().handle(&q(6,"rules.list",json!({}),None));
     assert_eq!(code,0); assert_eq!(list["data"]["items"],json!(["child.ads.test"]));
     assert_eq!(t.store().handle(&q(7,"requests.get",json!({"requestId":"12345678-1234-1234-1234-000000000001"}),None)).0["data"],result);
