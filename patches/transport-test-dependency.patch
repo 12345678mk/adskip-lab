@@ -1,0 +1,20 @@
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -71,6 +71,7 @@
+ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+ ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
++ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+ ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+--- a/gkd-app/build.gradle.kts
++++ b/gkd-app/build.gradle.kts
+@@ -135,6 +135,7 @@
+             }
+         }
+         jvmTest.dependencies {
++            implementation(libs.ktor.client.mock)
+             implementation(libs.exp4j) // Differential compatibility oracle; absent from production.
+             implementation(libs.androidx.sqlite.bundled)
+         }
