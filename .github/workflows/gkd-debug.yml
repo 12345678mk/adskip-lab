@@ -45,7 +45,7 @@ jobs:
       - name: Check baseline and SDK availability
         shell: bash
         run: bash scripts/ci/verify-build.sh prerequisites source
-      - name: Apply approved fourteen-file learning overlay
+      - name: Apply approved eighteen-file learning overlay
         shell: bash
         run: bash scripts/ci/verify-build.sh overlay source
       - name: Compile and test learning JVM code

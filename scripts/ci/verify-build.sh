@@ -44,7 +44,7 @@ case "$mode" in
       cp -- "$file" "gkd-app/$rel"
       count=$((count + 1))
     done < <(find "$overlay_dir" -type f -print0)
-    [[ $count -eq 14 ]]
+    [[ $count -eq 18 ]]
     (cd ../overlays; find gkd-app -type f -print0 | sort -z | xargs -0 sha256sum) > ci-reports/learning-overlay-sha256.txt
     ;;
   learning)
