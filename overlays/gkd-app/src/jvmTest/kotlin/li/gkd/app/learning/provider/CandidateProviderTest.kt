@@ -108,6 +108,32 @@ class CandidateProviderTest {
         assertEquals("TRANSPORT_FAILED", assertFailsWith<ProviderException> { provider.generate(p, provider.approve(p)) }.code)
     }
 
+    @Test fun typedTransportErrorsPreserveOnlyPublicCodesAndConsumeApprovalOnFailure() = runTest {
+        val cases = listOf(
+            ProviderException("PROVIDER_TIMEOUT") to "PROVIDER_TIMEOUT",
+            ProviderException("RESPONSE_LIMIT_EXCEEDED") to "RESPONSE_LIMIT_EXCEEDED",
+            ProviderException("synthetic-secret") to "TRANSPORT_FAILED",
+            ProviderException("PROVIDER_TIMEOUT synthetic-secret") to "TRANSPORT_FAILED",
+            IllegalStateException("synthetic-secret") to "TRANSPORT_FAILED",
+        )
+        for ((failure, expected) in cases) {
+            val fake = Fake(response()).apply { action = { throw failure } }
+            val provider = makeProvider(fake)
+            val p = provider.preview(config(), learningTarget(), "sample")
+            val approval = provider.approve(p)
+            val error = assertFailsWith<ProviderException> { provider.generate(p, approval) }
+            assertEquals(expected, error.code)
+            assertFalse(error === failure)
+            assertNull(error.cause)
+            assertFalse(error.message.orEmpty().contains("synthetic-secret"))
+            assertEquals(1, fake.calls)
+            assertEquals("PREVIEW_STALE", assertFailsWith<ProviderException> {
+                provider.generate(p, approval)
+            }.code)
+            assertEquals(1, fake.calls)
+        }
+    }
+
     @Test fun exactQuotaCodeOverridesRateLimitButMalformedErrorFallsBack() = runTest {
         for ((body, expected) in listOf(
             "{\"error\":{\"code\":\"insufficient_quota\"}}" to "PROVIDER_QUOTA",

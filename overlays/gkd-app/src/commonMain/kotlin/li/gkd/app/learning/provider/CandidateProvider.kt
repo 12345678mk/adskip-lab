@@ -86,6 +86,13 @@ class CandidateProvider(
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: ProviderException) {
+                // Preserve only the transport contract's finite public categories, never arbitrary
+                // supplier-controlled text or the original throwable/cause.
+                throw ProviderException(when (error.code) {
+                    "PROVIDER_TIMEOUT", "RESPONSE_LIMIT_EXCEEDED" -> error.code
+                    else -> "TRANSPORT_FAILED"
+                })
             } catch (_: Exception) {
                 throw ProviderException("TRANSPORT_FAILED")
             } ?: throw ProviderException("PROVIDER_TIMEOUT")

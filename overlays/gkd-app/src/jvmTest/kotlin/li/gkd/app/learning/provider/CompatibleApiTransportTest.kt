@@ -34,7 +34,7 @@ class CompatibleApiTransportTest {
         try {
             assertEquals(200, client.execute(request()).status)
             client.execute(request("other-synthetic"))
-            assertEquals(listOf("Bearer synthetic", "Bearer other-synthetic"), tokens)
+            assertEquals<List<String?>>(listOf("Bearer synthetic", "Bearer other-synthetic"), tokens)
         } finally { client.close() }
     }
 
