@@ -8,7 +8,11 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.utils.io.ByteReadChannel
 import kotlin.test.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.test.runTest
+// Ktor MockEngine owns real dispatcher work. Use one real-time, bounded coroutine test
+// instead of letting a virtual TestScheduler advance timeout while that work is queued.
+private fun boundedHttpTest(block: suspend CoroutineScope.() -> Unit) = runBlocking {
+    withTimeout(5000) { block() }
+}
 
 /** Synthetic requests, credentials and MockEngine only; no model or external network call. */
 class CompatibleApiTransportTest {
@@ -20,7 +24,7 @@ class CompatibleApiTransportTest {
     private fun transport(engine: MockEngine, limit: Int = 100) = CompatibleApiTransport(
         CompatibleApiTimeoutPolicy(100, 100, 1000), policy(limit), engine)
 
-    @Test fun exactPostBodyAndPerRequestAuthorization() = runTest {
+    @Test fun exactPostBodyAndPerRequestAuthorization() = boundedHttpTest {
         val tokens = mutableListOf<String?>()
         val engine = MockEngine { data ->
             assertEquals(HttpMethod.Post, data.method)
@@ -38,7 +42,7 @@ class CompatibleApiTransportTest {
         } finally { client.close() }
     }
 
-    @Test fun redirectIsNotFollowedOrRetried() = runTest {
+    @Test fun redirectIsNotFollowedOrRetried() = boundedHttpTest {
         var calls = 0
         val engine = MockEngine {
             calls++
@@ -52,7 +56,7 @@ class CompatibleApiTransportTest {
         } finally { client.close() }
     }
 
-    @Test fun byteLimitAbortsWithoutReturningBodyOrSecret() = runTest {
+    @Test fun byteLimitAbortsWithoutReturningBodyOrSecret() = boundedHttpTest {
         val engine = MockEngine { respond(ByteReadChannel("secret-body".repeat(100)), HttpStatusCode.OK) }
         val client = transport(engine, 10)
         try {
@@ -63,7 +67,7 @@ class CompatibleApiTransportTest {
         } finally { client.close() }
     }
 
-    @Test fun invalidEndpointFailsBeforeEngineAndErrorsAreSanitized() = runTest {
+    @Test fun invalidEndpointFailsBeforeEngineAndErrorsAreSanitized() = boundedHttpTest {
         var calls = 0
         val engine = MockEngine { calls++; error("synthetic-secret-body") }
         val client = transport(engine)
@@ -84,7 +88,7 @@ class CompatibleApiTransportTest {
         } finally { client.close() }
     }
 
-    @Test fun cancellationPropagatesAndCloseRejectsNewRequests() = runTest {
+    @Test fun cancellationPropagatesAndCloseRejectsNewRequests() = boundedHttpTest {
         val entered = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val engine = MockEngine {
@@ -105,7 +109,7 @@ class CompatibleApiTransportTest {
         } finally { client.close() }
     }
 
-    @Test fun totalTimeoutAndCloseAbortInFlightRequest() = runTest {
+    @Test fun totalTimeoutAndCloseAbortInFlightRequest() = boundedHttpTest {
         val entered = CompletableDeferred<Unit>()
         val engine = MockEngine {
             entered.complete(Unit)
@@ -127,7 +131,7 @@ class CompatibleApiTransportTest {
         } finally { timed.close() }
     }
 
-    @Test fun connectTimeoutHasSanitizedTimeoutClassification() = runTest {
+    @Test fun connectTimeoutHasSanitizedTimeoutClassification() = boundedHttpTest {
         val client = transport(MockEngine { throw ConnectTimeoutException("synthetic-secret", null) })
         try {
             val error = assertFailsWith<ProviderException> { client.execute(request()) }
@@ -137,7 +141,7 @@ class CompatibleApiTransportTest {
         } finally { client.close() }
     }
 
-    @Test fun socketTimeoutHasSanitizedTimeoutClassification() = runTest {
+    @Test fun socketTimeoutHasSanitizedTimeoutClassification() = boundedHttpTest {
         val client = transport(MockEngine { throw SocketTimeoutException("synthetic-secret") })
         try {
             val error = assertFailsWith<ProviderException> { client.execute(request()) }
