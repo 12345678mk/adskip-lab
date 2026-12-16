@@ -1,0 +1,68 @@
+name: Native core slice verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fixed Rust toolchain
+        run: |
+          rustup toolchain install 1.86.0 --profile minimal
+          rustup target add aarch64-linux-android --toolchain 1.86.0
+          rustc +1.86.0 --version
+          cargo +1.86.0 --version
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Fixed NDK availability and setup
+        run: |
+          sdkmanager --list > "$RUNNER_TEMP/sdk-packages.txt"
+          grep -Eq '^[[:space:]]*ndk;28\.2\.13676358[[:space:]]*\|' "$RUNNER_TEMP/sdk-packages.txt"
+          sdkmanager 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Generate lockfile and fetch fixed graph
+        working-directory: native-core
+        run: |
+          mkdir -p ci-artifacts
+          cargo +1.86.0 generate-lockfile
+          cargo +1.86.0 fetch --locked
+          cargo +1.86.0 metadata --locked --offline --format-version 1 > ci-artifacts/cargo-metadata.json
+          cp Cargo.lock ci-artifacts/
+      - name: Offline host tests
+        working-directory: native-core
+        run: |
+          set -euo pipefail
+          cargo +1.86.0 test --locked --offline 2>&1 | tee ci-artifacts/host-tests.txt
+      - name: Android arm64 API26 cross compile
+        working-directory: native-core
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          cargo +1.86.0 build --release --locked --offline --target aarch64-linux-android 2>&1 | tee ci-artifacts/android-build.txt
+          cp target/aarch64-linux-android/release/corectl ci-artifacts/
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h -l -d ci-artifacts/corectl > ci-artifacts/elf.txt
+          grep -q 'AArch64' ci-artifacts/elf.txt
+          grep -Eq 'Type:.*DYN' ci-artifacts/elf.txt
+          grep -q '/system/bin/linker64' ci-artifacts/elf.txt
+          if grep -Eq 'NEEDED.*(libpython|libjq|libssl)' ci-artifacts/elf.txt; then exit 1; fi
+          printf 'ci_commit=%s\nproductionReady=false\nno_device_execution=true\n' "$GITHUB_SHA" > ci-artifacts/PROVENANCE.txt
+          (cd ci-artifacts; sha256sum corectl Cargo.lock PROVENANCE.txt > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - name: Upload native evidence (not an installable module)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-core-evidence-${{ github.run_id }}
+          path: native-core/ci-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
