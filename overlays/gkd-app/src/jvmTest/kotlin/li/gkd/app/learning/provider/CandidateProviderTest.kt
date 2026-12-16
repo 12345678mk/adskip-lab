@@ -153,7 +153,14 @@ class CandidateProviderTest {
         val stopped = CancellationException("fixture cancellation")
         val fake = Fake(response()).apply { action = { throw stopped } }
         val provider = makeProvider(fake); val p = provider.preview(config(), learningTarget(), "sample")
-        assertSame(stopped, assertFailsWith<CancellationException> { provider.generate(p, provider.approve(p)) })
+        val cancellation = assertFailsWith<CancellationException> { provider.generate(p, provider.approve(p)) }
+        // kotlinx-coroutines 1.11 JVM stacktrace recovery may clone the exception and link
+        // the original as cause. Cancellation semantics, not top-level identity, are the contract.
+        assertEquals(stopped::class, cancellation::class)
+        assertEquals(stopped.message, cancellation.message)
+        assertTrue(generateSequence<Throwable>(cancellation) { it.cause }.any { it === stopped })
+        assertEquals(1, fake.calls)
+        assertFailsWith<ProviderException> { provider.generate(p, provider.approve(p)) }
         assertEquals(1, fake.calls)
         val pending = Fake(response()).apply { action = { awaitCancellation() } }
         val timed = makeProvider(pending); val q = timed.preview(config(), learningTarget(), "sample")
