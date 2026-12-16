@@ -40,10 +40,17 @@ jobs:
           cargo +1.86.0 metadata --locked --offline --format-version 1 > ci-artifacts/cargo-metadata.json
           cp Cargo.lock ci-artifacts/
       - name: Offline host tests
+        id: host_tests
         working-directory: native-core
         run: |
           set -euo pipefail
           cargo +1.86.0 test --locked --offline 2>&1 | tee ci-artifacts/host-tests.txt
+      - name: Parallel persistence diagnostic without CLI fixture
+        if: ${{ !cancelled() && steps.host_tests.outcome != 'skipped' }}
+        working-directory: native-core
+        run: |
+          set -euo pipefail
+          cargo +1.86.0 test --locked --offline --test persistence -- --skip bad_states_cli_and_bad_types_never_panic_or_overwrite --nocapture 2>&1 | tee ci-artifacts/persistence-without-cli.txt
       - name: Android arm64 API26 cross compile
         working-directory: native-core
         run: |
