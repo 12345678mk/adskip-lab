@@ -19,13 +19,37 @@ case "$mode" in
     sdkmanager --version | tee ci-reports/sdkmanager.txt
     sdkmanager --list > ci-reports/sdk-packages.txt
     # Fail before Gradle if the required upstream versions are unavailable.
-    grep -Eq '^[[:space:]]*platforms;android-37[[:space:]]*\|' ci-reports/sdk-packages.txt
+    # Package repository now names API 37's base platform android-37.0.
+    grep -Eq '^[[:space:]]*platforms;android-37\.0[[:space:]]*\|' ci-reports/sdk-packages.txt
     grep -Eq '^[[:space:]]*build-tools;37\.0\.0[[:space:]]*\|' ci-reports/sdk-packages.txt
-    sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'platform-tools'
+    sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools'
     : "${ANDROID_HOME:?setup-android must expose ANDROID_HOME}"
-    [[ -f "$ANDROID_HOME/platforms/android-37/android.jar" ]]
+    [[ -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]]
     "$ANDROID_HOME/build-tools/37.0.0/aapt2" version | tee ci-reports/aapt2.txt
     bash ./gradlew --version | tee ci-reports/gradle.txt
+    ;;
+  overlay)
+    overlay_dir=../overlays/gkd-app
+    [[ -d "$overlay_dir" ]]
+    # Only the approved new learning files may be layered over the pinned upstream.
+    count=0
+    while IFS= read -r -d '' file; do
+      rel=${file#"$overlay_dir/"}
+      case "$rel" in
+        src/commonMain/kotlin/li/gkd/app/learning/*.kt|src/jvmTest/kotlin/li/gkd/app/learning/*.kt) ;;
+        *) printf 'Unexpected overlay: %s\n' "$rel" >&2; exit 1 ;;
+      esac
+      [[ ! -e "gkd-app/$rel" ]]
+      mkdir -p "$(dirname "gkd-app/$rel")"
+      cp -- "$file" "gkd-app/$rel"
+      count=$((count + 1))
+    done < <(find "$overlay_dir" -type f -print0)
+    [[ $count -eq 7 ]]
+    (cd ../overlays; find gkd-app -type f -print0 | sort -z | xargs -0 sha256sum) > ci-reports/learning-overlay-sha256.txt
+    ;;
+  learning)
+    bash ./gradlew --no-daemon --console=plain :gkd-app:compileKotlinJvm :gkd-app:compileTestKotlinJvm 2>&1 | tee ci-reports/learning-compile.txt
+    bash ./gradlew --no-daemon --console=plain :gkd-app:jvmTest --tests 'li.gkd.app.learning.*' 2>&1 | tee ci-reports/learning-tests.txt
     ;;
   tasks)
     bash ./gradlew --no-daemon --console=plain :gkd-app:tasks --all > ci-reports/app-tasks.txt

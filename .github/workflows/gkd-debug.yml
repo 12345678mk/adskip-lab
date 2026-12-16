@@ -1,4 +1,4 @@
-name: GKD pinned baseline debug
+name: GKD pinned upstream with learning overlay verification
 
 on:
   workflow_dispatch:
@@ -45,6 +45,12 @@ jobs:
       - name: Check baseline and SDK availability
         shell: bash
         run: bash scripts/ci/verify-build.sh prerequisites source
+      - name: Apply approved seven-file learning overlay
+        shell: bash
+        run: bash scripts/ci/verify-build.sh overlay source
+      - name: Compile and test learning JVM code
+        shell: bash
+        run: bash scripts/ci/verify-build.sh learning source
       - name: Enumerate real tasks before executing
         shell: bash
         run: bash scripts/ci/verify-build.sh tasks source
@@ -57,7 +63,7 @@ jobs:
       - name: Upload debug APK and provenance
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # verified v4
         with:
-          name: gkd-baseline-debug-${{ github.run_id }}
+          name: gkd-learning-overlay-debug-${{ github.run_id }}
           path: source/ci-artifacts/
           if-no-files-found: error
           retention-days: 14
@@ -68,6 +74,8 @@ jobs:
           name: gkd-verification-${{ github.run_id }}
           path: |
             source/ci-reports/
+            source/gkd-app/build/reports/tests/jvmTest/
+            source/gkd-app/build/test-results/jvmTest/
             source/gkd-app/build/reports/tests/matchingRegression/
             source/gkd-app/build/test-results/matchingRegression/
             source/gkd-android/build/reports/lint-results-gkdDebug.*
