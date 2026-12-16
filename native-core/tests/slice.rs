@@ -111,3 +111,101 @@ fn real_cli_single_json_and_exit_code() {
         assert_eq!(value["ok"], expected == 0);
     }
 }
+
+#[test]
+fn domain_exact_length_boundaries() {
+    let d253 = format!("{}.{}.{}.{}", "a".repeat(63), "b".repeat(63),
+                       "c".repeat(63), "d".repeat(61));
+    assert_eq!(d253.len(), 253);
+    assert_eq!(normalize_domain(&d253).unwrap(), d253);
+    let d254 = format!("{d253}d");
+    assert_eq!(d254.len(), 254);
+    assert!(normalize_domain(&d254).is_err());
+    // A terminal root dot is removed before the 253-byte normalized limit.
+    assert_eq!(normalize_domain(&format!("{d253}.")).unwrap(), d253);
+    let label63 = format!("{}.test", "a".repeat(63));
+    assert!(normalize_domain(&label63).is_ok());
+    assert!(normalize_domain(&format!("{}.test", "a".repeat(64))).is_err());
+}
+
+#[test]
+fn request_exact_byte_boundaries() {
+    let base = request("status").to_string().into_bytes();
+    for size in [MAX_REQUEST - 1, MAX_REQUEST, MAX_REQUEST + 1] {
+        let mut bytes = base.clone();
+        bytes.resize(size, b' ');
+        assert_eq!(bytes.len(), size);
+        let (response, code) = handle(&bytes);
+        assert_eq!(code, if size <= MAX_REQUEST { 0 } else { 11 });
+        if size > MAX_REQUEST {
+            assert_eq!(response["error"]["code"], "LIMIT_EXCEEDED");
+        }
+    }
+}
+
+fn malformed_requests() -> Vec<String> {
+    let base = request("status").to_string();
+    let mut cases = Vec::new();
+    // Raw JSON is essential: building a Value would collapse duplicate keys.
+    for (key, value) in [("protocolVersion", "1"),
+                         ("requestId", "\"12345678-1234-1234-1234-123456789abc\""),
+                         ("op", "\"capabilities\""), ("args", "{}") ] {
+        cases.push(format!("{{\"{key}\":{value},{}", &base[1..]));
+    }
+    for (field, value) in [("protocolVersion", json!(true)), ("protocolVersion", json!(1.0)),
+        ("protocolVersion", json!(-1)), ("protocolVersion", json!(4294967296u64)),
+        ("requestId", json!(false)), ("op", json!(1)), ("args", json!(true)),
+        ("args", json!(1)), ("unexpected", json!(false)),
+        ("expectedGeneration", json!(0)),
+        ("requestId", json!("12345678-1234-1234-1234-123456789ABC"))] {
+        let mut q = request("status");
+        q[field] = value;
+        cases.push(q.to_string());
+    }
+    cases.push(format!("{base}{base}"));
+    cases
+}
+
+#[test]
+fn duplicate_keys_types_unknown_fields_rejected() {
+    for raw in malformed_requests() {
+        let (response, code) = handle(raw.as_bytes());
+        assert_eq!(code, 11, "{raw}");
+        assert_eq!(response["error"]["code"], "INVALID_REQUEST", "{raw}");
+    }
+}
+
+#[test]
+fn real_cli_malformed_and_argument_errors() {
+    for raw in malformed_requests() {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_corectl")).arg("rpc")
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(raw.as_bytes()).unwrap();
+        assert_cli_error(child.wait_with_output().unwrap(), 11, "INVALID_REQUEST");
+    }
+    for args in [vec![], vec!["unknown"], vec!["rpc", "extra"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_corectl")).args(args)
+            .stdin(Stdio::null()).output().unwrap();
+        assert_cli_error(output, 11, "INVALID_REQUEST");
+    }
+}
+
+fn assert_cli_error(output: std::process::Output, code: i32, error: &str) {
+    assert_eq!(output.status.code(), Some(code));
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout.iter().filter(|c| **c == b'\n').count(), 1);
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["error"]["code"], error);
+    assert_eq!(value["productionReady"], false);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn real_cli_stdin_read_failure_exit12() {
+    // Linux read(2) on a directory fails with EISDIR; no file is modified.
+    let directory = std::fs::File::open(std::env::temp_dir()).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_corectl")).arg("rpc")
+        .stdin(Stdio::from(directory)).output().unwrap();
+    assert_cli_error(output, 12, "IO_FAILED");
+}

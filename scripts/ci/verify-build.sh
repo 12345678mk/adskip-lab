@@ -36,7 +36,7 @@ case "$mode" in
     while IFS= read -r -d '' file; do
       rel=${file#"$overlay_dir/"}
       case "$rel" in
-        src/commonMain/kotlin/li/gkd/app/learning/*.kt|src/jvmTest/kotlin/li/gkd/app/learning/*.kt) ;;
+        src/commonMain/kotlin/li/gkd/app/learning/*.kt|src/jvmTest/kotlin/li/gkd/app/learning/*.kt|src/jvmTest/kotlin/li/gkd/app/matching/learning/ObservationSessionTest.kt) ;;
         *) printf 'Unexpected overlay: %s\n' "$rel" >&2; exit 1 ;;
       esac
       [[ ! -e "gkd-app/$rel" ]]
@@ -44,7 +44,7 @@ case "$mode" in
       cp -- "$file" "gkd-app/$rel"
       count=$((count + 1))
     done < <(find "$overlay_dir" -type f -print0)
-    [[ $count -eq 7 ]]
+    [[ $count -eq 14 ]]
     (cd ../overlays; find gkd-app -type f -print0 | sort -z | xargs -0 sha256sum) > ci-reports/learning-overlay-sha256.txt
     ;;
   learning)
