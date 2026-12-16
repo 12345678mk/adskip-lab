@@ -12,7 +12,7 @@ struct Request {
     args: Value,
 }
 
-fn uuid(value: &str) -> bool {
+pub(crate) fn uuid(value: &str) -> bool {
     value.len() == 36 && value.bytes().enumerate().all(|(index, c)| {
         if [8, 13, 18, 23].contains(&index) { c == b'-' }
         else { c.is_ascii_digit() || (b'a'..=b'f').contains(&c) }
