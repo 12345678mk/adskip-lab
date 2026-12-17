@@ -37,6 +37,7 @@ case "$mode" in
       rel=${file#"$overlay_dir/"}
       case "$rel" in
         src/commonMain/kotlin/li/gkd/app/learning/*.kt|src/jvmTest/kotlin/li/gkd/app/learning/*.kt|src/jvmTest/kotlin/li/gkd/app/matching/learning/ObservationSessionTest.kt) ;;
+        src/commonMain/kotlin/li/gkd/app/ui/learning/LearningPage.kt|src/commonMain/kotlin/li/gkd/app/ui/learning/LearningViewModel.kt|src/jvmTest/kotlin/li/gkd/app/ui/learning/LearningViewModelTest.kt) ;;
         *) printf 'Unexpected overlay: %s\n' "$rel" >&2; exit 1 ;;
       esac
       [[ ! -e "gkd-app/$rel" ]]
@@ -44,15 +45,20 @@ case "$mode" in
       cp -- "$file" "gkd-app/$rel"
       count=$((count + 1))
     done < <(find "$overlay_dir" -type f -print0)
-    [[ $count -eq 20 ]]
+    [[ $count -eq 28 ]]
     git apply --check ../patches/transport-test-dependency.patch
     git apply ../patches/transport-test-dependency.patch
-    sha256sum ../patches/transport-test-dependency.patch > ci-reports/build-patch-sha256.txt
+    git apply --check --unidiff-zero ../patches/learning-ui-integration.patch
+    git -c core.whitespace=trailing-space,space-before-tab,cr-at-eol apply --unidiff-zero --whitespace=error ../patches/learning-ui-integration.patch
+    sha256sum ../patches/transport-test-dependency.patch ../patches/learning-ui-integration.patch > ci-reports/build-patch-sha256.txt
     (cd ../overlays; find gkd-app -type f -print0 | sort -z | xargs -0 sha256sum) > ci-reports/learning-overlay-sha256.txt
     ;;
   learning)
     bash ./gradlew --no-daemon --console=plain :gkd-app:compileKotlinJvm :gkd-app:compileTestKotlinJvm 2>&1 | tee ci-reports/learning-compile.txt
-    bash ./gradlew --no-daemon --console=plain :gkd-app:jvmTest --tests 'li.gkd.app.learning.*' 2>&1 | tee ci-reports/learning-tests.txt
+    bash ./gradlew --no-daemon --console=plain :gkd-app:jvmTest \
+      --tests 'li.gkd.app.learning.*' \
+      --tests 'li.gkd.app.ui.learning.LearningViewModelTest' \
+      --tests 'li.gkd.app.ui.navigation.AppRouteSerializationTest' 2>&1 | tee ci-reports/learning-tests.txt
     ;;
   tasks)
     bash ./gradlew --no-daemon --console=plain :gkd-app:tasks --all > ci-reports/app-tasks.txt

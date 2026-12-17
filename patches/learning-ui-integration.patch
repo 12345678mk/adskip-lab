@@ -1,0 +1,106 @@
+diff --git a/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/AppRoute.kt b/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/AppRoute.kt
+--- a/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/AppRoute.kt
++++ b/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/AppRoute.kt
+@@ -64,0 +65,2 @@
++
++@Serializable data object LearningRoute : AppRoute
+diff --git a/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/GkAppNavigation.kt b/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/GkAppNavigation.kt
+--- a/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/GkAppNavigation.kt
++++ b/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/navigation/GkAppNavigation.kt
+@@ -77,0 +78 @@
++                LearningRoute -> li.gkd.app.ui.learning.LearningPage()
+diff --git a/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/home/DashboardPage.kt b/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/home/DashboardPage.kt
+--- a/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/home/DashboardPage.kt
++++ b/gkd-app/src/commonMain/kotlin/li/gkd/app/ui/home/DashboardPage.kt
+@@ -184,0 +185,4 @@
++            Card(onClick = { mainVm.navigator.navigate(li.gkd.app.ui.navigation.LearningRoute) },
++                modifier = Modifier.fillMaxWidth()) {
++                Text(stringResource(Res.string.learning_title), Modifier.padding(16.dp))
++            }
+diff --git a/gkd-app/src/commonMain/kotlin/li/gkd/app/storage/AppStorageLayout.kt b/gkd-app/src/commonMain/kotlin/li/gkd/app/storage/AppStorageLayout.kt
+--- a/gkd-app/src/commonMain/kotlin/li/gkd/app/storage/AppStorageLayout.kt
++++ b/gkd-app/src/commonMain/kotlin/li/gkd/app/storage/AppStorageLayout.kt
+@@ -53,0 +54,3 @@
++    val learningCandidates
++        get() = directory(privateStore, "learning-candidates")
++
+diff --git a/gkd-app/src/androidMain/kotlin/li/gkd/app/App.kt b/gkd-app/src/androidMain/kotlin/li/gkd/app/App.kt
+--- a/gkd-app/src/androidMain/kotlin/li/gkd/app/App.kt
++++ b/gkd-app/src/androidMain/kotlin/li/gkd/app/App.kt
+@@ -235,0 +236 @@
++        li.gkd.app.learning.LearningRepository.initialize()
+diff --git a/gkd-app/src/jvmMain/kotlin/li/gkd/app/DesktopRuntime.kt b/gkd-app/src/jvmMain/kotlin/li/gkd/app/DesktopRuntime.kt
+--- a/gkd-app/src/jvmMain/kotlin/li/gkd/app/DesktopRuntime.kt
++++ b/gkd-app/src/jvmMain/kotlin/li/gkd/app/DesktopRuntime.kt
+@@ -120,0 +121 @@
++        li.gkd.app.learning.LearningRepository.initialize()
+diff --git a/gkd-app/src/commonMain/composeResources/values/strings.xml b/gkd-app/src/commonMain/composeResources/values/strings.xml
+--- a/gkd-app/src/commonMain/composeResources/values/strings.xml
++++ b/gkd-app/src/commonMain/composeResources/values/strings.xml
+@@ -2,0 +3,27 @@
++    <string name="learning_title">Candidate lab</string>
++    <string name="learning_back">Back</string>
++    <string name="learning_boundary">Manual redacted input only. Candidates remain drafts. No production activation, rollback or hosts connection</string>
++    <string name="learning_package">Target packageName</string>
++    <string name="learning_activity">Target activityId</string>
++    <string name="learning_version">Target versionCode</string>
++    <string name="learning_sample">Redacted sample</string>
++    <string name="learning_endpoint">Full HTTPS API endpoint</string>
++    <string name="learning_model">Model</string>
++    <string name="learning_key">API key (session memory only)</string>
++    <string name="learning_budget">Experimental limits (JSON); select the token budget field</string>
++    <string name="learning_cancel_saved">Request cancelled; a Draft may have been saved, please reload the list</string>
++    <string name="learning_saving">Saving locally; cancellation may leave a completed Draft</string>
++    <string name="learning_saved_id">Saved Draft ID: %1$s</string>
++    <string name="learning_list_error">Draft list reload failed: %1$s; any completed save remains valid</string>
++    <string name="learning_preview">Preview request</string>
++    <string name="learning_outbound">Confirm the complete payload below before sending to your API; cancellation does not revoke supplier billing</string>
++    <string name="learning_submit">Approve and submit once</string>
++    <string name="learning_cancel">Cancel request</string>
++    <string name="learning_result">Result code: %1$s</string>
++    <string name="learning_drafts">Saved drafts</string>
++    <string name="learning_refresh">Reload drafts</string>
++    <string name="learning_recovery">Backup recovered: read-only, explicit repair is pending</string>
++    <string name="learning_fixture">Independent redacted node fixture JSON</string>
++    <string name="learning_fixture_help">Fixture schema: schemaVersion=1, packageName, activityId, versionCode, nodes=[{id: integer, parentId: integer or null, attrs: {packageName, id, name, text, desc, clickable…}}]. One root, unique IDs, no cycles. Observation only; timing and live-device effects are not validated</string>
++    <string name="learning_observe">Observe fixture (no actions)</string>
++    <string name="learning_stop">Stop observation</string>
+diff --git a/gkd-app/src/commonMain/composeResources/values-zh/strings.xml b/gkd-app/src/commonMain/composeResources/values-zh/strings.xml
+--- a/gkd-app/src/commonMain/composeResources/values-zh/strings.xml
++++ b/gkd-app/src/commonMain/composeResources/values-zh/strings.xml
+@@ -2,0 +3,27 @@
++    <string name="learning_title">候选实验</string>
++    <string name="learning_back">返回</string>
++    <string name="learning_boundary">仅手工脱敏输入，候选保持草稿；尚未接通生产启用、回滚或 hosts 连接</string>
++    <string name="learning_package">目标 packageName</string>
++    <string name="learning_activity">目标 activityId</string>
++    <string name="learning_version">目标 versionCode</string>
++    <string name="learning_sample">已脱敏样例</string>
++    <string name="learning_endpoint">完整 HTTPS API 地址</string>
++    <string name="learning_model">模型</string>
++    <string name="learning_key">API key（仅当前会话内存）</string>
++    <string name="learning_budget">集中实验上限（JSON）；请选择令牌预算字段</string>
++    <string name="learning_cancel_saved">请求已取消，Draft 可能已保存，请重读草稿列表</string>
++    <string name="learning_saving">正在本地保存；取消后 Draft 仍可能保存完成</string>
++    <string name="learning_saved_id">已保存 Draft ID：%1$s</string>
++    <string name="learning_list_error">草稿列表重读失败：%1$s；已完成的保存仍然有效</string>
++    <string name="learning_preview">预览请求</string>
++    <string name="learning_outbound">核对下方完整内容后才发送至自带 API；取消请求不撤销供应商计费</string>
++    <string name="learning_submit">确认并提交一次</string>
++    <string name="learning_cancel">取消请求</string>
++    <string name="learning_result">结果码：%1$s</string>
++    <string name="learning_drafts">已保存草稿</string>
++    <string name="learning_refresh">重读草稿</string>
++    <string name="learning_recovery">从备份恢复：当前只读，显式修复尚待接通</string>
++    <string name="learning_fixture">独立脱敏节点样例 JSON</string>
++    <string name="learning_fixture_help">样例结构：schemaVersion=1、packageName、activityId、versionCode、nodes=[{id:整数,parentId:整数或null,attrs:{packageName,id,name,text,desc,clickable…}}]；单根、编号唯一且无环，仅观察，不验证真实设备效果或动作时序</string>
++    <string name="learning_observe">观察节点样例（无动作）</string>
++    <string name="learning_stop">停止观察</string>
+diff --git a/gkd-app/src/commonTest/kotlin/li/gkd/app/ui/navigation/AppRouteSerializationTest.kt b/gkd-app/src/commonTest/kotlin/li/gkd/app/ui/navigation/AppRouteSerializationTest.kt
+--- a/gkd-app/src/commonTest/kotlin/li/gkd/app/ui/navigation/AppRouteSerializationTest.kt
++++ b/gkd-app/src/commonTest/kotlin/li/gkd/app/ui/navigation/AppRouteSerializationTest.kt
+@@ -7,0 +8,4 @@
++    @Test fun learningRouteRoundTripsAcrossHostNavigation() {
++        val route: AppRoute = LearningRoute
++        assertEquals(route, Json.decodeFromString<AppRoute>(Json.encodeToString(route)))
++    }
