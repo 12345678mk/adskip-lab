@@ -1,6 +1,12 @@
 #![cfg(target_os = "linux")]
-// Compile the exact production implementation without exposing a public lock API.
-pub use hosts_core::{protocol, rules};
+// Compile the exact production modules in this test crate so pub(crate) uuid
+// remains crate-local. Do not re-export external-crate private implementation.
+#[allow(dead_code)]
+#[path = "../src/protocol.rs"]
+mod protocol;
+#[allow(dead_code)]
+#[path = "../src/rules.rs"]
+mod rules;
 #[allow(dead_code)]
 #[path = "../src/store.rs"]
 mod store;

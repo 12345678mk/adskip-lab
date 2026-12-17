@@ -31,13 +31,16 @@ jobs:
           grep -Eq '^[[:space:]]*ndk;28\.2\.13676358[[:space:]]*\|' "$RUNNER_TEMP/sdk-packages.txt"
           sdkmanager 'ndk;28.2.13676358'
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-      - name: Generate lockfile and fetch fixed graph
+      - name: Verify frozen lockfile and fetch fixed graph
         working-directory: native-core
         run: |
+          set -euo pipefail
           mkdir -p ci-artifacts
-          cargo +1.86.0 generate-lockfile
+          git show "${GITHUB_SHA}:native-core/Cargo.lock" | cmp - Cargo.lock
+          sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs tests/*.rs ../.github/workflows/native-core.yml > ci-artifacts/source-SHA256SUMS
           cargo +1.86.0 fetch --locked
           cargo +1.86.0 metadata --locked --offline --format-version 1 > ci-artifacts/cargo-metadata.json
+          sha256sum -c ci-artifacts/source-SHA256SUMS
           cp Cargo.lock ci-artifacts/
       - name: Offline host tests
         id: host_tests
